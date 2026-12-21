@@ -8,7 +8,9 @@ internal static class Native
     public const int WhKeyboardLl = 13;
     public const int HcAction = 0;
     public const int WmKeyDown = 0x0100;
+    public const int WmKeyUp = 0x0101;
     public const int WmSysKeyDown = 0x0104;
+    public const int WmSysKeyUp = 0x0105;
     public const int WmInputLangChangeRequest = 0x0050;
 
     public const uint LlkfInjected = 0x10;
@@ -52,6 +54,9 @@ internal static class Native
 
     [DllImport("user32.dll")]
     public static extern short GetKeyState(int nVirtKey);
+
+    [DllImport("user32.dll")]
+    internal static extern short GetAsyncKeyState(int nVirtKey);
 
     [DllImport("user32.dll")]
     public static extern IntPtr GetForegroundWindow();
@@ -149,15 +154,14 @@ internal static class Native
         return n > 0 ? new string(buffer, 0, n) : "";
     }
 
-    public static void TapVk(ushort vk)
+    public static bool ReplaceText(int deleteCount, string text)
     {
-        Send(Key(vk, false), Key(vk, true));
-    }
-
-    public static void TypeText(string text)
-    {
-        if (text.Length == 0) return;
-        var events = new List<INPUT>(text.Length * 2);
+        var events = new List<INPUT>((deleteCount + text.Length) * 2);
+        for (var i = 0; i < deleteCount; i++)
+        {
+            events.Add(Key(VkBack, false));
+            events.Add(Key(VkBack, true));
+        }
         foreach (var ch in text)
         {
             if (ch == '\n')
@@ -171,7 +175,8 @@ internal static class Native
                 events.Add(Unicode(ch, true));
             }
         }
-        Send(events.ToArray());
+        var batch = events.ToArray();
+        return SendInput((uint)batch.Length, batch, Marshal.SizeOf<INPUT>()) == batch.Length;
     }
 
     public static void SendCtrl(ushort vk)
@@ -181,12 +186,6 @@ internal static class Native
             Key(vk, false),
             Key(vk, true),
             Key(VkControl, true));
-    }
-
-    public static void Backspace(int count)
-    {
-        for (var i = 0; i < count; i++)
-            TapVk(VkBack);
     }
 
     public static void SwitchToScript(string text)

@@ -95,13 +95,17 @@ public sealed class Detector
         var originalScore = Score(cleaned);
         var convertedScore = Score(converted);
         var convKey = converted.ToLowerInvariant();
-        var convLetters = LettersOnly(convKey);
 
-        if (IsKnown(key) || IsKnown(letters.ToLowerInvariant()))
+        if (IsKnown(key))
             return Keep("known_word", converted, originalScore, convertedScore);
 
-        if (!IsKnownInTarget(convKey, letters) && !IsKnownInTarget(convLetters, letters))
+        if (!IsKnownInTarget(convKey, letters) || !convKey.All(char.IsLetter))
             return Keep("converted_unknown", converted, originalScore, convertedScore);
+
+        // У коротких слов слишком мало контекста, а словари не содержат всех словоформ.
+        if (letters.Length == cleaned.Length && letters.Length <= 3 &&
+            key.Any("аеёиоуыэюяaeiouy".Contains))
+            return Keep("ambiguous_short_word", converted, originalScore, convertedScore);
 
         if (convertedScore >= originalScore + _margin)
         {
@@ -126,11 +130,11 @@ public sealed class Detector
 
         var points = 0.0;
         var low = word.ToLowerInvariant();
-        if (_ru.Contains(low) || _ru.Contains(letters))
+        if (_ru.Contains(low))
             points += 18 + Math.Min(letters.Length, 8);
-        if (_en.Contains(low) || _en.Contains(letters))
+        if (_en.Contains(low))
             points += 18 + Math.Min(letters.Length, 8);
-        if (_known.Contains(low) || _known.Contains(letters))
+        if (_known.Contains(low))
             points += 18 + Math.Min(letters.Length, 8);
 
         if (Layouts.IsCyrillic(letters))

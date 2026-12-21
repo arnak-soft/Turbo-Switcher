@@ -17,6 +17,10 @@ internal sealed class KeyboardEngine : IDisposable
     private readonly WordMemory _memory;
     private Detector _detector;
     private HashSet<string> _ignored;
+    public IntPtr SettingsWindow { get; set; }
+    private IntPtr _inputWindow;
+    private readonly HashSet<uint> _heldHotkeys = [];
+    private int _inputSequence;
     private string _buffer = "";
     private Committed? _committed;
     private Correction? _pendingUndo;
@@ -111,12 +115,20 @@ internal sealed class KeyboardEngine : IDisposable
     private IntPtr HookCallback(int nCode, IntPtr wParam, IntPtr lParam)
     {
         if (nCode == Native.HcAction &&
-            (wParam == Native.WmKeyDown || wParam == Native.WmSysKeyDown))
+            (wParam == Native.WmKeyDown || wParam == Native.WmSysKeyDown ||
+             wParam == Native.WmKeyUp || wParam == Native.WmSysKeyUp))
         {
             var kb = Marshal.PtrToStructure<KBDLLHOOKSTRUCT>(lParam);
             var injected = (kb.flags & Native.LlkfInjected) != 0 || kb.dwExtraInfo == Native.MagicExtra;
-            if (!injected && OnKey(kb))
-                return 1;
+            if (!injected)
+            {
+                if (wParam == Native.WmKeyUp || wParam == Native.WmSysKeyUp)
+                {
+                    if (_heldHotkeys.Remove(kb.vkCode)) return 1;
+                }
+                else if (_heldHotkeys.Contains(kb.vkCode) || OnKey(kb))
+                    return 1;
+            }
         }
         return Native.CallNextHookEx(_hook, nCode, wParam, lParam);
     }
@@ -125,8 +137,23 @@ internal sealed class KeyboardEngine : IDisposable
     {
         lock (_sync)
         {
+            var window = Native.GetForegroundWindow();
+            if (window != _inputWindow || window == SettingsWindow)
+            {
+                _buffer = "";
+                _committed = null;
+                ClearPendingUndo();
+                _inputWindow = window;
+                if (window == SettingsWindow) return false;
+            }
+            if ((Keys)kb.vkCode is Keys.LControlKey or Keys.RControlKey or Keys.LShiftKey or
+                Keys.RShiftKey or Keys.LMenu or Keys.RMenu or Keys.LWin or Keys.RWin)
+                return false;
+
+            Interlocked.Increment(ref _inputSequence);
             if (IsHotkey(_autoSwitchHotkey, kb))
             {
+                _heldHotkeys.Add(kb.vkCode);
                 ClearPendingUndo();
                 AutoSwitchToggleRequested?.Invoke();
                 return true; // swallow key to avoid side-effects
@@ -134,21 +161,24 @@ internal sealed class KeyboardEngine : IDisposable
 
             if (IsHotkey(_hotkeyLastWord, kb))
             {
+                _heldHotkeys.Add(kb.vkCode);
                 var snapshot = TakeSnapshot(rememberUndo: true);
-                Enqueue(() => Hotkey(selection: false, snapshot));
+                QueueManualHotkey(false, snapshot, window);
                 return true;
             }
 
             if (IsHotkey(_hotkeySelection, kb))
             {
+                _heldHotkeys.Add(kb.vkCode);
                 var snapshot = TakeSnapshot();
-                Enqueue(() => Hotkey(selection: true, snapshot));
+                QueueManualHotkey(true, snapshot, window);
                 return true;
             }
 
             if (Native.ModifierDown())
             {
                 _buffer = "";
+                _committed = null;
                 ClearPendingUndo();
                 return false;
             }
@@ -183,12 +213,14 @@ internal sealed class KeyboardEngine : IDisposable
             {
                 if (kb.vkCode is Native.VkTab or Native.VkReturn)
                     return FinishWord(kb.vkCode == Native.VkReturn ? "\n" : "\t");
+                _buffer = "";
+                _committed = null;
                 // Стрелки, Delete и т.п. — курсор ушёл, отмена автозамены больше небезопасна.
                 ClearPendingUndo();
                 return false;
             }
 
-            if (ch.Length == 1 && Layouts.Convertible.Contains(ch[0]))
+            if (ch.Length == 1 && (Layouts.Convertible.Contains(ch[0]) || char.IsDigit(ch[0])))
             {
                 _buffer += ch;
                 _committed = null;
@@ -235,12 +267,18 @@ internal sealed class KeyboardEngine : IDisposable
         }
 
         var converted = result.Converted;
+        if (!Replace(word.Length, converted, delimiter))
+        {
+            _committed = null;
+            ClearPendingUndo();
+            return false;
+        }
         _committed = new Committed(converted, delimiter);
         _pendingUndo = new Correction(word, converted, delimiter, Native.GetForegroundWindow());
         _pendingUndoAt = Environment.TickCount64;
         var sound = _config.Sound;
         var soundStyle = _config.SoundStyle;
-        Enqueue(() => Replace(word, converted, delimiter, sound, soundStyle));
+        if (sound) Enqueue(() => SwitchSound.Play(true, soundStyle));
         return true;
     }
 
@@ -280,12 +318,38 @@ internal sealed class KeyboardEngine : IDisposable
         }
 
         ClearPendingUndo();
+        if (!Replace(corr.Converted.Length + corr.Delimiter.Length, corr.Original, corr.Delimiter))
+        {
+            _committed = null;
+            return false;
+        }
         _committed = new Committed(corr.Original, corr.Delimiter);
         RememberUndo(corr.Original);
         var sound = _config.Sound;
         var soundStyle = _config.SoundStyle;
-        Enqueue(() => UndoReplace(corr, sound, soundStyle));
+        if (sound) Enqueue(() => SwitchSound.Play(true, soundStyle));
         return true;
+    }
+
+    private void QueueManualHotkey(bool selection, Snapshot snapshot, IntPtr window)
+    {
+        var sequence = Volatile.Read(ref _inputSequence);
+        Enqueue(() =>
+        {
+            // Иначе удерживаемый Ctrl превращает Backspace в удаление целого слова.
+            var start = Environment.TickCount64;
+            while (Native.GetAsyncKeyState(Native.VkControl) < 0 ||
+                   Native.GetAsyncKeyState(Native.VkShift) < 0 ||
+                   Native.GetAsyncKeyState(Native.VkMenu) < 0 ||
+                   Native.GetAsyncKeyState(Native.VkLwin) < 0 ||
+                   Native.GetAsyncKeyState(Native.VkRwin) < 0)
+            {
+                if (Environment.TickCount64 - start >= 2000) return;
+                Thread.Sleep(10);
+            }
+            if (sequence == Volatile.Read(ref _inputSequence) && Native.GetForegroundWindow() == window)
+                Hotkey(selection, snapshot);
+        });
     }
 
     private void Hotkey(bool selection, Snapshot snapshot)
@@ -296,35 +360,15 @@ internal sealed class KeyboardEngine : IDisposable
             return;
         }
 
-        if (snapshot.ExtraBackspaces > 0)
-        {
-            Thread.Sleep(20);
-            Native.Backspace(snapshot.ExtraBackspaces);
-        }
-
-        Replace(snapshot.Word, Layouts.Invert(snapshot.Word), snapshot.Delimiter, _config.Sound, _config.SoundStyle);
+        if (Replace(snapshot.Word.Length + snapshot.ExtraBackspaces, Layouts.Invert(snapshot.Word), snapshot.Delimiter))
+            SwitchSound.Play(_config.Sound, _config.SoundStyle);
     }
 
-    private static void Replace(string old, string converted, string delimiter, bool beep, string soundStyle)
+    private static bool Replace(int deleteCount, string converted, string delimiter)
     {
-        Thread.Sleep(20);
-        Native.Backspace(old.Length);
-        Native.TypeText(converted);
-        if (delimiter.Length > 0)
-            Native.TypeText(delimiter);
+        if (!Native.ReplaceText(deleteCount, converted + delimiter)) return false;
         Native.SwitchToScript(converted);
-        SwitchSound.Play(beep, soundStyle);
-    }
-
-    private static void UndoReplace(Correction corr, bool beep, string soundStyle)
-    {
-        Thread.Sleep(20);
-        Native.Backspace(corr.Converted.Length + corr.Delimiter.Length);
-        Native.TypeText(corr.Original);
-        if (corr.Delimiter.Length > 0)
-            Native.TypeText(corr.Delimiter);
-        Native.SwitchToScript(corr.Original);
-        SwitchSound.Play(beep, soundStyle);
+        return true;
     }
 
     private static void ConvertSelection()
@@ -382,7 +426,7 @@ internal sealed class KeyboardEngine : IDisposable
     private readonly record struct Correction(string Original, string Converted, string Delimiter, IntPtr Hwnd);
     private readonly record struct Snapshot(string Word, string Delimiter, int ExtraBackspaces, bool HasWord);
 
-    private readonly record struct HotkeyDef(Keys Key, bool Ctrl, bool Alt, bool Shift, bool Win)
+    internal readonly record struct HotkeyDef(Keys Key, bool Ctrl, bool Alt, bool Shift, bool Win)
     {
         public static HotkeyDef? Parse(string? raw)
         {

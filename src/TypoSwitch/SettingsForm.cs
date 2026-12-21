@@ -63,7 +63,7 @@ internal sealed class SettingsForm : Form
         MaximizeBox = false;
         MinimizeBox = false;
         StartPosition = FormStartPosition.CenterScreen;
-        ClientSize = new Size(460, 760);
+        ClientSize = new Size(480, 578);
         AutoScaleMode = AutoScaleMode.Font;
         KeyPreview = true;
         KeyDown += (_, e) =>
@@ -167,20 +167,21 @@ internal sealed class SettingsForm : Form
 
         _hotkeyInfo.Text = "Горячая клавиша (вкл/выкл):";
         _hotkeyInfo.AutoSize = false;
-        _hotkeyInfo.Location = new Point(16, 476);
+        _hotkeyInfo.Location = new Point(16, 24);
         _hotkeyInfo.Size = new Size(200, 30);
         _hotkeyInfo.TextAlign = ContentAlignment.MiddleLeft;
 
         _hotkeyText.ReadOnly = true;
-        _hotkeyText.Location = new Point(220, 476);
+        _hotkeyText.Location = new Point(220, 24);
         _hotkeyText.Size = new Size(120, 27);
         _hotkeyText.Text = FormatHotkey(_hotkeyDraft);
 
         _hotkeyButton.Text = "Изменить";
-        _hotkeyButton.Location = new Point(348, 474);
+        _hotkeyButton.Location = new Point(348, 22);
         _hotkeyButton.Size = new Size(96, 30);
         _hotkeyButton.Click += (_, _) =>
         {
+            EndCapture();
             _hotkeyTarget = HotkeyTarget.AutoSwitch;
             _capturingHotkey = true;
             _hotkeyText.Text = "Нажмите…";
@@ -188,21 +189,22 @@ internal sealed class SettingsForm : Form
         };
 
         _lastWordInfo.AutoSize = false;
-        _lastWordInfo.Location = new Point(16, 520);
+        _lastWordInfo.Location = new Point(16, 68);
         _lastWordInfo.Size = new Size(200, 30);
         _lastWordInfo.Text = "Последнее слово:";
         _lastWordInfo.TextAlign = ContentAlignment.MiddleLeft;
 
         _lastWordText.ReadOnly = true;
-        _lastWordText.Location = new Point(220, 520);
+        _lastWordText.Location = new Point(220, 68);
         _lastWordText.Size = new Size(120, 27);
         _lastWordText.Text = FormatHotkey(_lastWordDraft);
 
         _lastWordButton.Text = "Изменить";
-        _lastWordButton.Location = new Point(348, 518);
+        _lastWordButton.Location = new Point(348, 66);
         _lastWordButton.Size = new Size(96, 30);
         _lastWordButton.Click += (_, _) =>
         {
+            EndCapture();
             _hotkeyTarget = HotkeyTarget.LastWord;
             _capturingHotkey = true;
             _lastWordText.Text = "Нажмите…";
@@ -210,21 +212,22 @@ internal sealed class SettingsForm : Form
         };
 
         _selectionInfo.AutoSize = false;
-        _selectionInfo.Location = new Point(16, 564);
+        _selectionInfo.Location = new Point(16, 112);
         _selectionInfo.Size = new Size(200, 30);
         _selectionInfo.Text = "Выделенный текст:";
         _selectionInfo.TextAlign = ContentAlignment.MiddleLeft;
 
         _selectionText.ReadOnly = true;
-        _selectionText.Location = new Point(220, 564);
+        _selectionText.Location = new Point(220, 112);
         _selectionText.Size = new Size(120, 27);
         _selectionText.Text = FormatHotkey(_selectionDraft);
 
         _selectionButton.Text = "Изменить";
-        _selectionButton.Location = new Point(348, 562);
+        _selectionButton.Location = new Point(348, 110);
         _selectionButton.Size = new Size(96, 30);
         _selectionButton.Click += (_, _) =>
         {
+            EndCapture();
             _hotkeyTarget = HotkeyTarget.Selection;
             _capturingHotkey = true;
             _selectionText.Text = "Нажмите…";
@@ -232,16 +235,13 @@ internal sealed class SettingsForm : Form
         };
 
         _keysInfo.AutoSize = false;
-        _keysInfo.Location = new Point(16, 608);
+        _keysInfo.Location = new Point(16, 156);
         _keysInfo.Size = new Size(428, 60);
-        _keysInfo.Text =
-            $"{FormatHotkey(_hotkeyDraft)} — автоисправление (вкл/выкл)\n" +
-            $"{FormatHotkey(_lastWordDraft)} — сменить последнее слово\n" +
-            $"{FormatHotkey(_selectionDraft)} — сменить выделенный текст";
+        _keysInfo.Text = "Нажмите «Изменить», затем сочетание клавиш. Esc отменяет запись, Delete отключает выбранное действие.";
 
-        var save = new Button { Text = "Сохранить", Size = new Size(110, 32), Location = new Point(334, 700), DialogResult = DialogResult.OK };
-        var cancel = new Button { Text = "Отмена", Size = new Size(110, 32), Location = new Point(214, 700), DialogResult = DialogResult.Cancel };
-        var folder = new Button { Text = "Папка настроек", Size = new Size(140, 32), Location = new Point(16, 700) };
+        var save = new Button { Text = "Сохранить", Size = new Size(110, 32), Location = new Point(354, 532) };
+        var cancel = new Button { Text = "Отмена", Size = new Size(110, 32), Location = new Point(234, 532), DialogResult = DialogResult.Cancel };
+        var folder = new Button { Text = "Папка настроек", Size = new Size(140, 32), Location = new Point(16, 532) };
         folder.Click += (_, _) =>
         {
             Directory.CreateDirectory(AppConfig.DirectoryPath);
@@ -252,16 +252,58 @@ internal sealed class SettingsForm : Form
             });
         };
 
-        save.Click += (_, _) => Apply();
+        save.Click += (_, _) =>
+        {
+            var bindings = new[] { _hotkeyDraft, _lastWordDraft, _selectionDraft }
+                .Select(KeyboardEngine.HotkeyDef.Parse).Where(binding => binding.HasValue);
+            if (bindings.Distinct().Count() != bindings.Count())
+            {
+                MessageBox.Show(this, "Выберите разные сочетания для каждого действия.", Text);
+                return;
+            }
+            Apply();
+            DialogResult = DialogResult.OK;
+        };
         AcceptButton = save;
         CancelButton = cancel;
 
-        Controls.AddRange([intro, _auto, _undoBackspace, _learnWords, _sound, _soundStyle, _soundPreview, _startup, _checkUpdates, _checkUpdatesButton, minLabel, _minLength, exLabel, _exceptions, _learnedInfo, _clearMemory, ignLabel, _ignored, _hotkeyInfo, _hotkeyText, _hotkeyButton, _lastWordInfo, _lastWordText, _lastWordButton, _selectionInfo, _selectionText, _selectionButton, _keysInfo, save, cancel, folder]);
+        var general = new TabPage("Общие");
+        general.Controls.AddRange([intro, _auto, _undoBackspace, _learnWords, _sound, _soundStyle, _soundPreview, _startup, _checkUpdates, _checkUpdatesButton, minLabel, _minLength, exLabel, _exceptions, _learnedInfo, _clearMemory, ignLabel, _ignored]);
+        var keys = new TabPage("Горячие клавиши");
+        keys.Controls.AddRange([_hotkeyInfo, _hotkeyText, _hotkeyButton, _lastWordInfo, _lastWordText, _lastWordButton, _selectionInfo, _selectionText, _selectionButton, _keysInfo]);
+        var tabs = new TabControl { Location = new Point(6, 6), Size = new Size(468, 514) };
+        tabs.TabPages.AddRange([general, keys]);
+        tabs.SelectedIndexChanged += (_, _) => EndCapture();
+        Controls.AddRange([tabs, save, cancel, folder]);
+    }
+
+    private void EndCapture()
+    {
+        _capturingHotkey = false;
+        _hotkeyText.Text = FormatHotkey(_hotkeyDraft);
+        _lastWordText.Text = FormatHotkey(_lastWordDraft);
+        _selectionText.Text = FormatHotkey(_selectionDraft);
+    }
+
+    protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+    {
+        if (!_capturingHotkey)
+            return base.ProcessCmdKey(ref msg, keyData);
+        CaptureHotkey(new KeyEventArgs(keyData));
+        return true;
     }
 
     private void CaptureHotkey(KeyEventArgs e)
     {
+        e.SuppressKeyPress = true;
         var key = e.KeyCode;
+        var win = Native.KeyDown(Native.VkLwin) || Native.KeyDown(Native.VkRwin);
+        var plain = e.Modifiers == Keys.None && !win;
+        if (plain && key == Keys.Escape)
+        {
+            EndCapture();
+            return;
+        }
 
         var isModifierOnly =
             key == Keys.ControlKey ||
@@ -276,8 +318,7 @@ internal sealed class SettingsForm : Form
             key == Keys.LWin ||
             key == Keys.RWin;
 
-        // Для автоисправления Pause оставляем под "сменить последнее слово".
-        if (isModifierOnly || (_hotkeyTarget == HotkeyTarget.AutoSwitch && key == Keys.Pause))
+        if (isModifierOnly)
         {
             return;
         }
@@ -287,38 +328,19 @@ internal sealed class SettingsForm : Form
         if (e.Alt) parts.Add("Alt");
         if (e.Shift) parts.Add("Shift");
 
-        if ((e.Modifiers & Keys.LWin) == Keys.LWin || (e.Modifiers & Keys.RWin) == Keys.RWin)
+        if (win)
             parts.Add("Win");
 
         parts.Add(key.ToString());
-        var draft = string.Join("+", parts);
+        var draft = plain && key == Keys.Delete ? "" : string.Join("+", parts);
 
-        _capturingHotkey = false;
         switch (_hotkeyTarget)
         {
-            case HotkeyTarget.AutoSwitch:
-                _hotkeyDraft = draft;
-                _hotkeyText.Text = FormatHotkey(_hotkeyDraft);
-                _hotkeyButton.Text = "Изменить";
-                break;
-
-            case HotkeyTarget.LastWord:
-                _lastWordDraft = draft;
-                _lastWordText.Text = FormatHotkey(_lastWordDraft);
-                _lastWordButton.Text = "Изменить";
-                break;
-
-            case HotkeyTarget.Selection:
-                _selectionDraft = draft;
-                _selectionText.Text = FormatHotkey(_selectionDraft);
-                _selectionButton.Text = "Изменить";
-                break;
+            case HotkeyTarget.AutoSwitch: _hotkeyDraft = draft; break;
+            case HotkeyTarget.LastWord: _lastWordDraft = draft; break;
+            case HotkeyTarget.Selection: _selectionDraft = draft; break;
         }
-
-        _keysInfo.Text =
-            $"{FormatHotkey(_hotkeyDraft)} — автоисправление (вкл/выкл)\n" +
-            $"{FormatHotkey(_lastWordDraft)} — сменить последнее слово\n" +
-            $"{FormatHotkey(_selectionDraft)} — сменить выделенный текст";
+        EndCapture();
     }
 
     private static string FormatHotkey(string raw)

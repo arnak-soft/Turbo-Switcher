@@ -188,6 +188,7 @@ internal sealed class TrayApplication : ApplicationContext
 
         using var form = new SettingsForm(_config, owner => CheckUpdatesManuallyAsync(owner), _memory, () => _engine.Reload(_config));
         _settings = form;
+        _engine.SettingsWindow = form.Handle;
         try
         {
             if (form.ShowDialog() != DialogResult.OK) return;
@@ -201,6 +202,7 @@ internal sealed class TrayApplication : ApplicationContext
         }
         finally
         {
+            _engine.SettingsWindow = IntPtr.Zero;
             _settings = null;
         }
     }

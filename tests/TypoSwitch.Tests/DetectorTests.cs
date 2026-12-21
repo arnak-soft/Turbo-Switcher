@@ -10,6 +10,7 @@ public class DetectorTests
     [Theory]
     [InlineData("ghbdtn")]
     [InlineData("cgfcb,j")]
+    [InlineData("j,ob[")]
     [InlineData("rjytxyj")]
     public void FixesRussianTypedInEnglishLayout(string word)
     {
@@ -88,6 +89,18 @@ public class DetectorTests
         var result = _detector.Analyze("cgfcb,j");
         Assert.True(result.ShouldSwitch, result.ToString());
         Assert.Equal("спасибо", result.Converted);
+    }
+
+    [Theory]
+    [InlineData("рук", "her")]
+    [InlineData("Рук", "her")]
+    [InlineData("общих", "job")]
+    [InlineData("Общих", "job")]
+    [InlineData("гибких", "ubrb")]
+    public void KeepsRussianEvenWithLearnedEnglishCandidate(string original, string learned)
+    {
+        var detector = new Detector(extraKnownWords: [learned]);
+        Assert.False(detector.ShouldSwitch(original));
     }
 
     [Fact]
