@@ -67,6 +67,36 @@ public class WordMemoryTests : IDisposable
     }
 
     [Fact]
+    public void PruneKeepsCurrentTypedWord()
+    {
+        var memory = new WordMemory(_dir);
+        for (var i = 0; i < WordMemory.MaxTrackedTyped; i++)
+            Assert.Equal(MemoryUpdate.Tracked, memory.RecordKeptWord($"qqqmem{i:0000}", minLength: 3));
+
+        const string extra = "qqqmemextra";
+        for (var i = 1; i < WordMemory.DefaultWordLearnAfter; i++)
+            Assert.Equal(MemoryUpdate.Tracked, memory.RecordKeptWord(extra, minLength: 3));
+
+        Assert.Equal(MemoryUpdate.Learned, memory.RecordKeptWord(extra, minLength: 3));
+        Assert.Contains(extra, memory.LearnedWords);
+    }
+
+    [Fact]
+    public void PruneKeepsCurrentUndoWord()
+    {
+        var memory = new WordMemory(_dir);
+        for (var i = 0; i < WordMemory.MaxTrackedUndos; i++)
+            Assert.Equal(MemoryUpdate.Tracked, memory.RecordUndo($"qqqundo{i:0000}"));
+
+        const string extra = "qqqundoextra";
+        for (var i = 1; i < WordMemory.DefaultUndoLearnAfter; i++)
+            Assert.Equal(MemoryUpdate.Tracked, memory.RecordUndo(extra));
+
+        Assert.Equal(MemoryUpdate.Learned, memory.RecordUndo(extra));
+        Assert.Contains(extra, memory.LearnedExceptions);
+    }
+
+    [Fact]
     public void ClearRemovesLearnedData()
     {
         var memory = new WordMemory(_dir);

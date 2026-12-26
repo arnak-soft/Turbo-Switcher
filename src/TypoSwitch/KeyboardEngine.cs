@@ -102,7 +102,10 @@ internal sealed class KeyboardEngine : IDisposable
         foreach (var job in _jobs.GetConsumingEnumerable())
         {
             try { job(); }
-            catch { /* never break the worker */ }
+            catch (Exception ex)
+            {
+                AppLog.Error("Ошибка фоновой задачи", ex);
+            }
         }
     }
 
@@ -114,22 +117,30 @@ internal sealed class KeyboardEngine : IDisposable
 
     private IntPtr HookCallback(int nCode, IntPtr wParam, IntPtr lParam)
     {
-        if (nCode == Native.HcAction &&
-            (wParam == Native.WmKeyDown || wParam == Native.WmSysKeyDown ||
-             wParam == Native.WmKeyUp || wParam == Native.WmSysKeyUp))
+        try
         {
-            var kb = Marshal.PtrToStructure<KBDLLHOOKSTRUCT>(lParam);
-            var injected = (kb.flags & Native.LlkfInjected) != 0 || kb.dwExtraInfo == Native.MagicExtra;
-            if (!injected)
+            if (nCode == Native.HcAction &&
+                (wParam == Native.WmKeyDown || wParam == Native.WmSysKeyDown ||
+                 wParam == Native.WmKeyUp || wParam == Native.WmSysKeyUp))
             {
-                if (wParam == Native.WmKeyUp || wParam == Native.WmSysKeyUp)
+                var kb = Marshal.PtrToStructure<KBDLLHOOKSTRUCT>(lParam);
+                var injected = (kb.flags & Native.LlkfInjected) != 0 || kb.dwExtraInfo == Native.MagicExtra;
+                if (!injected)
                 {
-                    if (_heldHotkeys.Remove(kb.vkCode)) return 1;
+                    if (wParam == Native.WmKeyUp || wParam == Native.WmSysKeyUp)
+                    {
+                        if (_heldHotkeys.Remove(kb.vkCode)) return 1;
+                    }
+                    else if (_heldHotkeys.Contains(kb.vkCode) || OnKey(kb))
+                        return 1;
                 }
-                else if (_heldHotkeys.Contains(kb.vkCode) || OnKey(kb))
-                    return 1;
             }
         }
+        catch (Exception ex)
+        {
+            AppLog.Error("Ошибка обработчика клавиатуры", ex);
+        }
+
         return Native.CallNextHookEx(_hook, nCode, wParam, lParam);
     }
 
@@ -402,13 +413,27 @@ internal sealed class KeyboardEngine : IDisposable
     private void RememberKept(string word)
     {
         if (!_config.LearnWords) return;
-        Remember(_memory.RecordKeptWord(word, _config.MinWordLength));
+        try
+        {
+            Remember(_memory.RecordKeptWord(word, _config.MinWordLength));
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error($"Не удалось запомнить слово «{word}»", ex);
+        }
     }
 
     private void RememberUndo(string original)
     {
         if (!_config.LearnWords) return;
-        Remember(_memory.RecordUndo(original, _config.UndoLearnAfter));
+        try
+        {
+            Remember(_memory.RecordUndo(original, _config.UndoLearnAfter));
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error($"Не удалось запомнить отмену «{original}»", ex);
+        }
     }
 
     private void Remember(MemoryUpdate update)

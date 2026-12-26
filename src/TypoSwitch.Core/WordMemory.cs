@@ -18,8 +18,8 @@ public sealed class WordMemory
     public const int MaxUndoLearnAfter = 5;
     public const string FileName = "memory.json";
 
-    private const int MaxTrackedTyped = 500;
-    private const int MaxTrackedUndos = 200;
+    public const int MaxTrackedTyped = 500;
+    public const int MaxTrackedUndos = 200;
 
     private readonly object _sync = new();
     private readonly string _filePath;
@@ -83,11 +83,12 @@ public sealed class WordMemory
             if (_learnedWords.Contains(key) || _learnedExceptions.Contains(key))
                 return MemoryUpdate.None;
 
-            _typed[key] = _typed.TryGetValue(key, out var n) ? n + 1 : 1;
+            var count = _typed.TryGetValue(key, out var n) ? n + 1 : 1;
+            _typed[key] = count;
             _dirty = true;
-            Prune(_typed, _learnedWords, MaxTrackedTyped);
+            Prune(_typed, _learnedWords, MaxTrackedTyped, key);
 
-            if (_typed[key] < learnAfter)
+            if (count < learnAfter)
                 return MemoryUpdate.Tracked;
 
             _learnedWords.Add(key);
@@ -110,11 +111,12 @@ public sealed class WordMemory
             if (_learnedExceptions.Contains(key))
                 return MemoryUpdate.None;
 
-            _undos[key] = _undos.TryGetValue(key, out var n) ? n + 1 : 1;
+            var count = _undos.TryGetValue(key, out var n) ? n + 1 : 1;
+            _undos[key] = count;
             _dirty = true;
-            Prune(_undos, _learnedExceptions, MaxTrackedUndos);
+            Prune(_undos, _learnedExceptions, MaxTrackedUndos, key);
 
-            if (_undos[key] < after)
+            if (count < after)
                 return MemoryUpdate.Tracked;
 
             _learnedExceptions.Add(key);
@@ -225,14 +227,15 @@ public sealed class WordMemory
 
     private static string Normalize(string word) => word.Trim().ToLowerInvariant();
 
-    private static void Prune(Dictionary<string, int> counts, HashSet<string> keep, int max)
+    private static void Prune(Dictionary<string, int> counts, HashSet<string> keep, int max, string preserve)
     {
         if (counts.Count <= max)
             return;
 
         var extra = counts.Count - max;
         var victims = counts
-            .Where(kv => !keep.Contains(kv.Key))
+            .Where(kv => !keep.Contains(kv.Key) &&
+                         !string.Equals(kv.Key, preserve, StringComparison.OrdinalIgnoreCase))
             .OrderBy(kv => kv.Value)
             .ThenBy(kv => kv.Key, StringComparer.OrdinalIgnoreCase)
             .Take(extra)

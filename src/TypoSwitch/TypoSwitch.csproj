@@ -22,7 +22,7 @@
     <TrimMode>partial</TrimMode>
     <PublishAot>false</PublishAot>
     <OptimizationPreference>Size</OptimizationPreference>
-    <StackTraceSupport>false</StackTraceSupport>
+    <StackTraceSupport>true</StackTraceSupport>
     <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
     <_SuppressWinFormsTrimError>true</_SuppressWinFormsTrimError>
     <DebugType>embedded</DebugType>
